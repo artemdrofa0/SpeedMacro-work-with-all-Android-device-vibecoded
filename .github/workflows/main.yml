@@ -1,38 +1,35 @@
-
-name: SpeedMacro 10X APK Builder
+name: Build SpeedMacro APK
 
 on:
   workflow_dispatch:
   push:
     branches:
       - main
-
-permissions:
-  contents: read
+      - master
 
 jobs:
   build:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout
+      - name: Download project
         uses: actions/checkout@v4
 
-      - name: Setup Java
+      - name: Install Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: 17
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
+          gradle-version: 8.9
 
       - name: Create Android project
-        shell: bash
         run: |
-          mkdir -p app/src/main/java/com/example/speedglitch
+          mkdir -p app/src/main/java/com/speedmacro
+          mkdir -p app/src/main
 
           cat > settings.gradle.kts <<'EOF'
           pluginManagement {
@@ -42,6 +39,7 @@ jobs:
                   gradlePluginPortal()
               }
           }
+
           dependencyResolutionManagement {
               repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
               repositories {
@@ -49,6 +47,7 @@ jobs:
                   mavenCentral()
               }
           }
+
           rootProject.name = "SpeedMacro"
           include(":app")
           EOF
@@ -73,55 +72,70 @@ jobs:
           }
 
           android {
-              namespace = "com.example.speedglitch"
+              namespace = "com.speedmacro"
               compileSdk = 35
 
               defaultConfig {
-                  applicationId = "com.example.speedglitch"
+                  applicationId = "com.speedmacro"
                   minSdk = 23
                   targetSdk = 28
-                  versionCode = 10
-                  versionName = "10.0"
+                  versionCode = 1
+                  versionName = "1.0"
+              }
+
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+
+              kotlinOptions {
+                  jvmTarget = "17"
               }
           }
           EOF
 
           cat > app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-              <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
-              <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+
+              <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
 
               <application
-                  android:label="SpeedMacro 10X"
-                  android:theme="@android:style/Theme.Material.NoActionBar">
+                  android:allowBackup="true"
+                  android:label="SpeedMacro"
+                  android:theme="@android:style/Theme.Material.Light.NoActionBar">
 
                   <activity
                       android:name=".MainActivity"
                       android:exported="true">
                       <intent-filter>
-                          <action android:name="android.intent.action.MAIN"/>
-                          <category android:name="android.intent.category.LAUNCHER"/>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
                       </intent-filter>
                   </activity>
 
                   <service
                       android:name=".OverlayService"
-                      android:exported="false"/>
+                      android:exported="false" />
+
               </application>
           </manifest>
           EOF
 
-          cat > app/src/main/java/com/example/speedglitch/MainActivity.kt <<'EOF'
-          package com.example.speedglitch
+          cat > app/src/main/java/com/speedmacro/MainActivity.kt <<'EOF'
+          package com.speedmacro
 
           import android.app.Activity
-          import android.os.Bundle
           import android.content.Intent
-          import android.provider.Settings
           import android.net.Uri
+          import android.os.Bundle
+          import android.provider.Settings
           import android.graphics.Color
           import android.view.Gravity
-          import android.widget.*
+          import android.widget.Button
+          import android.widget.LinearLayout
+          import android.widget.TextView
+          import android.widget.Toast
 
           class MainActivity : Activity() {
 
@@ -131,183 +145,186 @@ jobs:
                   val layout = LinearLayout(this).apply {
                       orientation = LinearLayout.VERTICAL
                       gravity = Gravity.CENTER
-                      setPadding(30, 30, 30, 30)
-                      setBackgroundColor(Color.rgb(13, 13, 18))
+                      setPadding(32, 32, 32, 32)
+                      setBackgroundColor(Color.rgb(20, 20, 20))
                   }
 
                   val title = TextView(this).apply {
-                      text = "SPEED MACRO 10X"
-                      textSize = 28f
-                      gravity = Gravity.CENTER
+                      text = "SpeedMacro"
+                      textSize = 30f
                       setTextColor(Color.WHITE)
-                  }
-
-                  val status = TextView(this).apply {
-                      text = "● READY"
-                      textSize = 18f
                       gravity = Gravity.CENTER
-                      setTextColor(Color.GREEN)
-                      setPadding(0, 30, 0, 30)
                   }
 
-                  fun makeButton(label: String) =
-                      Button(this).apply {
-                          text = label
-                          isAllCaps = false
-                      }
+                  val description = TextView(this).apply {
+                      text = "Плавающая кнопка HOLD"
+                      textSize = 16f
+                      setTextColor(Color.LTGRAY)
+                      gravity = Gravity.CENTER
+                  }
 
-                  val permission = makeButton("ALLOW OVERLAY")
-                  val start = makeButton("START HOLD")
-                  val stop = makeButton("STOP")
-
-                  permission.setOnClickListener {
-                      if (!Settings.canDrawOverlays(this)) {
-                          startActivity(
-                              Intent(
+                  val startButton = Button(this).apply {
+                      text = "ЗАПУСТИТЬ HOLD"
+                      setOnClickListener {
+                          if (Settings.canDrawOverlays(this@MainActivity)) {
+                              startService(
+                                  Intent(this@MainActivity, OverlayService::class.java)
+                              )
+                              Toast.makeText(
+                                  this@MainActivity,
+                                  "Кнопка запущена",
+                                  Toast.LENGTH_SHORT
+                              ).show()
+                          } else {
+                              val intent = Intent(
                                   Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                                   Uri.parse("package:$packageName")
                               )
+                              startActivity(intent)
+                          }
+                      }
+                  }
+
+                  val stopButton = Button(this).apply {
+                      text = "ОСТАНОВИТЬ"
+                      setOnClickListener {
+                          stopService(
+                              Intent(this@MainActivity, OverlayService::class.java)
                           )
                       }
                   }
 
-                  start.setOnClickListener {
-                      if (!Settings.canDrawOverlays(this)) {
-                          status.text = "ALLOW OVERLAY FIRST"
-                          return@setOnClickListener
-                      }
-
-                      val intent = Intent(this, OverlayService::class.java)
-                      if (android.os.Build.VERSION.SDK_INT >= 26) {
-                          startForegroundService(intent)
-                      } else {
-                          startService(intent)
-                      }
-                      status.text = "● ACTIVE"
-                  }
-
-                  stop.setOnClickListener {
-                      stopService(Intent(this, OverlayService::class.java))
-                      status.text = "● STOPPED"
-                  }
-
                   layout.addView(title)
-                  layout.addView(status)
-                  layout.addView(permission)
-                  layout.addView(start)
-                  layout.addView(stop)
+                  layout.addView(description)
+                  layout.addView(startButton)
+                  layout.addView(stopButton)
 
                   setContentView(layout)
               }
           }
           EOF
 
-          cat > app/src/main/java/com/example/speedglitch/OverlayService.kt <<'EOF'
-          package com.example.speedglitch
+          cat > app/src/main/java/com/speedmacro/OverlayService.kt <<'EOF'
+          package com.speedmacro
 
-          import android.app.*
-          import android.os.*
-          import android.content.*
+          import android.app.Service
+          import android.app.Notification
+          import android.app.NotificationChannel
+          import android.app.NotificationManager
+          import android.content.Intent
           import android.graphics.Color
           import android.graphics.PixelFormat
-          import android.graphics.Typeface
-          import android.view.*
+          import android.os.Build
+          import android.os.IBinder
+          import android.view.Gravity
+          import android.view.MotionEvent
+          import android.view.View
+          import android.view.WindowManager
           import android.widget.TextView
 
           class OverlayService : Service() {
 
-              private lateinit var wm: WindowManager
-              private var button: TextView? = null
-
-              private fun dp(v: Int) =
-                  (v * resources.displayMetrics.density).toInt()
+              private lateinit var windowManager: WindowManager
+              private var holdButton: TextView? = null
 
               override fun onCreate() {
                   super.onCreate()
 
-                  val id = "speedmacro"
+                  createNotification()
+                  startForeground(1, createNotification())
 
-                  if (Build.VERSION.SDK_INT >= 26) {
-                      val channel = NotificationChannel(
-                          id, "SpeedMacro",
-                          NotificationManager.IMPORTANCE_LOW
-                      )
-                      getSystemService(NotificationManager::class.java)
-                          .createNotificationChannel(channel)
-                  }
+                  windowManager =
+                      getSystemService(WINDOW_SERVICE) as WindowManager
 
-                  val builder = if (Build.VERSION.SDK_INT >= 26) {
-                      Notification.Builder(this, id)
-                  } else {
-                      Notification.Builder(this)
-                  }
-
-                  startForeground(
-                      1,
-                      builder.setContentTitle("SpeedMacro")
-                          .setContentText("HOLD is active")
-                          .setSmallIcon(android.R.drawable.ic_media_play)
-                          .build()
-                  )
-
-                  wm = getSystemService(WINDOW_SERVICE) as WindowManager
                   showButton()
               }
 
+              private fun createNotification() {
+                  val channelId = "speedmacro_channel"
+                  val manager =
+                      getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                      val channel = NotificationChannel(
+                          channelId,
+                          "SpeedMacro",
+                          NotificationManager.IMPORTANCE_LOW
+                      )
+                      manager.createNotificationChannel(channel)
+                  }
+              }
+
+              private fun createNotification(): Notification {
+                  val channelId = "speedmacro_channel"
+
+                  return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                      Notification.Builder(this, channelId)
+                          .setContentTitle("SpeedMacro работает")
+                          .setContentText("Кнопка HOLD активна")
+                          .setSmallIcon(android.R.drawable.ic_media_play)
+                          .build()
+                  } else {
+                      @Suppress("DEPRECATION")
+                      Notification.Builder(this)
+                          .setContentTitle("SpeedMacro работает")
+                          .setContentText("Кнопка HOLD активна")
+                          .setSmallIcon(android.R.drawable.ic_media_play)
+                          .build()
+                  }
+              }
+
               private fun showButton() {
-                  val b = TextView(this).apply {
+                  val button = TextView(this).apply {
                       text = "HOLD"
-                      textSize = 17f
+                      textSize = 15f
                       gravity = Gravity.CENTER
-                      typeface = Typeface.DEFAULT_BOLD
                       setTextColor(Color.WHITE)
-                      setBackgroundColor(Color.rgb(210, 25, 40))
-                      elevation = dp(8).toFloat()
+                      setBackgroundColor(Color.RED)
+                      elevation = 12f
                   }
 
                   val params = WindowManager.LayoutParams(
-                      dp(76), dp(76),
-                      if (Build.VERSION.SDK_INT >= 26)
+                      130,
+                      130,
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
                           WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
                       else
+                          @Suppress("DEPRECATION")
                           WindowManager.LayoutParams.TYPE_PHONE,
-                      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                          WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
                       PixelFormat.TRANSLUCENT
                   ).apply {
                       gravity = Gravity.TOP or Gravity.START
-                      x = dp(30)
-                      y = dp(220)
+                      x = 200
+                      y = 300
                   }
 
-                  var sx = 0
-                  var sy = 0
-                  var tx = 0f
-                  var ty = 0f
+                  var startX = 0
+                  var startY = 0
+                  var touchX = 0f
+                  var touchY = 0f
 
-                  b.setOnTouchListener { view, event ->
+                  button.setOnTouchListener { view: View, event: MotionEvent ->
                       when (event.action) {
                           MotionEvent.ACTION_DOWN -> {
-                              sx = params.x
-                              sy = params.y
-                              tx = event.rawX
-                              ty = event.rawY
-                              view.text = "ON"
+                              startX = params.x
+                              startY = params.y
+                              touchX = event.rawX
+                              touchY = event.rawY
                               view.setBackgroundColor(Color.GREEN)
                               true
                           }
 
                           MotionEvent.ACTION_MOVE -> {
-                              params.x = sx + (event.rawX - tx).toInt()
-                              params.y = sy + (event.rawY - ty).toInt()
-                              wm.updateViewLayout(view, params)
+                              params.x = startX + (event.rawX - touchX).toInt()
+                              params.y = startY + (event.rawY - touchY).toInt()
+                              windowManager.updateViewLayout(view, params)
                               true
                           }
 
                           MotionEvent.ACTION_UP,
                           MotionEvent.ACTION_CANCEL -> {
-                              view.text = "HOLD"
-                              view.setBackgroundColor(Color.rgb(210, 25, 40))
+                              view.setBackgroundColor(Color.RED)
                               true
                           }
 
@@ -315,19 +332,21 @@ jobs:
                       }
                   }
 
-                  button = b
-                  wm.addView(b, params)
+                  windowManager.addView(button, params)
+                  holdButton = button
               }
 
               override fun onDestroy() {
-                  button?.let {
-                      try {
-                          wm.removeView(it)
-                      } catch (_: Exception) {}
-                  }
-                  button = null
-                  stopForeground(true)
                   super.onDestroy()
+
+                  holdButton?.let {
+                      try {
+                          windowManager.removeView(it)
+                      } catch (_: Exception) {
+                      }
+                  }
+
+                  holdButton = null
               }
 
               override fun onBind(intent: Intent?): IBinder? = null
@@ -340,6 +359,5 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: SpeedMacro-10X-APK
+          name: SpeedMacro-APK
           path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
