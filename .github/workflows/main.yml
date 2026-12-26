@@ -1,70 +1,41 @@
-
-name: Build SpeedMacro Editor APK
-
+name: Build SpeedMacro
 on:
-  workflow_dispatch:
   push:
-    branches:
-      - main
-      - master
+    branches: [main, master]
+  workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Install Java 17
-        uses: actions/setup-java@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
-
-      - name: Create Android project
-        shell: bash
+          gradle-version: '8.7'
+      - name: Create project
         run: |
-          mkdir -p app/src/main/java/com/speedmacro
-          mkdir -p app/src/main/res/xml
+          mkdir -p proj/app/src/main/java/com/speedmacro/app proj/app/src/main/res/xml
+          cd proj
 
           cat > settings.gradle.kts <<'EOF'
-          pluginManagement {
-              repositories {
-                  google()
-                  mavenCentral()
-                  gradlePluginPortal()
-              }
-          }
-
-          dependencyResolutionManagement {
-              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
-              repositories {
-                  google()
-                  mavenCentral()
-              }
-          }
-
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
           rootProject.name = "SpeedMacro"
           include(":app")
           EOF
 
           cat > build.gradle.kts <<'EOF'
           plugins {
-              id("com.android.application") version "8.7.3" apply false
-              id("org.jetbrains.kotlin.android") version "2.0.21" apply false
+              id("com.android.application") version "8.5.2" apply false
+              id("org.jetbrains.kotlin.android") version "1.9.24" apply false
           }
           EOF
 
           cat > gradle.properties <<'EOF'
-          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
-          android.useAndroidX=true
-          kotlin.code.style=official
+          org.gradle.jvmargs=-Xmx2g
           EOF
 
           cat > app/build.gradle.kts <<'EOF'
@@ -72,747 +43,296 @@ jobs:
               id("com.android.application")
               id("org.jetbrains.kotlin.android")
           }
-
           android {
-              namespace = "com.speedmacro"
-              compileSdk = 35
-
+              namespace = "com.speedmacro.app"
+              compileSdk = 34
               defaultConfig {
-                  applicationId = "com.speedmacro"
-                  minSdk = 23
-                  targetSdk = 28
-                  versionCode = 2
-                  versionName = "2.0"
+                  applicationId = "com.speedmacro.app"
+                  minSdk = 26
+                  targetSdk = 34
+                  versionCode = 1
+                  versionName = "1.0"
               }
-
               compileOptions {
                   sourceCompatibility = JavaVersion.VERSION_17
                   targetCompatibility = JavaVersion.VERSION_17
               }
-
-              kotlinOptions {
-                  jvmTarget = "17"
-              }
+              kotlinOptions { jvmTarget = "17" }
           }
           EOF
 
           cat > app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-
-              <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
-              <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-
-              <application
-                  android:allowBackup="true"
-                  android:label="SpeedMacro"
-                  android:theme="@android:style/Theme.Material.Light.NoActionBar">
-
-                  <activity
-                      android:name=".MainActivity"
-                      android:exported="true">
+              <application android:label="SpeedMacro" android:theme="@android:style/Theme.DeviceDefault">
+                  <activity android:name=".MainActivity" android:exported="true">
                       <intent-filter>
                           <action android:name="android.intent.action.MAIN" />
                           <category android:name="android.intent.category.LAUNCHER" />
                       </intent-filter>
                   </activity>
-
-                  <service
-                      android:name=".OverlayService"
-                      android:exported="false" />
-
-                  <service
-                      android:name=".VolumeKeyService"
-                      android:label="SpeedMacro Volume Control"
-                      android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
-                      android:exported="true">
+                  <service android:name=".MacroService" android:exported="true"
+                      android:label="SpeedMacro"
+                      android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
                       <intent-filter>
                           <action android:name="android.accessibilityservice.AccessibilityService" />
                       </intent-filter>
-
-                      <meta-data
-                          android:name="android.accessibilityservice"
+                      <meta-data android:name="android.accessibilityservice"
                           android:resource="@xml/key_accessibility" />
                   </service>
-
               </application>
           </manifest>
           EOF
 
           cat > app/src/main/res/xml/key_accessibility.xml <<'EOF'
           <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
-              android:accessibilityEventTypes="typeAllMask"
+              android:accessibilityEventTypes="typeWindowStateChanged"
               android:accessibilityFeedbackType="feedbackGeneric"
-              android:notificationTimeout="50"
-              android:canRetrieveWindowContent="false"
-              android:canRequestFilterKeyEvents="true"
-              android:accessibilityFlags="flagRequestFilterKeyEvents" />
+              android:accessibilityFlags="flagRequestFilterKeyEvents"
+              android:canRequestFilterKeyEvents="true" />
           EOF
 
-          cat > app/src/main/java/com/speedmacro/MainActivity.kt <<'EOF'
-          package com.speedmacro
-
-          import android.app.Activity
-          import android.content.Intent
-          import android.net.Uri
-          import android.os.Bundle
-          import android.provider.Settings
-          import android.graphics.Color
-          import android.view.Gravity
-          import android.view.View
-          import android.widget.*
-          import android.content.Context
-
-          class MainActivity : Activity() {
-
-              private val prefs by lazy {
-                  getSharedPreferences("speedmacro", Context.MODE_PRIVATE)
-              }
-
-              private fun dp(value: Int): Int =
-                  (value * resources.displayMetrics.density).toInt()
-
-              private fun label(text: String): TextView {
-                  return TextView(this).apply {
-                      this.text = text
-                      textSize = 16f
-                      setTextColor(Color.WHITE)
-                      setPadding(0, dp(12), 0, dp(5))
-                  }
-              }
-
-              private fun addSpinner(
-                  layout: LinearLayout,
-                  title: String,
-                  items: Array<String>,
-                  key: String,
-                  default: Int
-              ) {
-                  layout.addView(label(title))
-
-                  val spinner = Spinner(this)
-                  spinner.adapter = ArrayAdapter(
-                      this,
-                      android.R.layout.simple_spinner_dropdown_item,
-                      items
-                  )
-
-                  spinner.setSelection(prefs.getInt(key, default))
-
-                  spinner.onItemSelectedListener =
-                      object : android.widget.AdapterView.OnItemSelectedListener {
-                          override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
-
-                          override fun onItemSelected(
-                              parent: android.widget.AdapterView<*>?,
-                              view: View?,
-                              position: Int,
-                              id: Long
-                          ) {
-                              prefs.edit().putInt(key, position).apply()
-                              sendRefresh()
-                          }
-                      }
-
-                  layout.addView(spinner)
-              }
-
-              private fun addSize(
-                  layout: LinearLayout,
-                  title: String,
-                  key: String,
-                  default: Int
-              ) {
-                  layout.addView(label(title))
-
-                  val valueText = TextView(this).apply {
-                      setTextColor(Color.LTGRAY)
-                  }
-
-                  val seek = SeekBar(this).apply {
-                      max = 120
-                      progress = (prefs.getInt(key, default) - 40).coerceIn(0, 120)
-                  }
-
-                  fun update(value: Int) {
-                      val size = value + 40
-                      valueText.text = "$size dp"
-                      prefs.edit().putInt(key, size).apply()
-                      sendRefresh()
-                  }
-
-                  update(seek.progress)
-
-                  seek.setOnSeekBarChangeListener(
-                      object : SeekBar.OnSeekBarChangeListener {
-                          override fun onProgressChanged(
-                              bar: SeekBar?,
-                              progress: Int,
-                              fromUser: Boolean
-                          ) {
-                              update(progress)
-                          }
-
-                          override fun onStartTrackingTouch(bar: SeekBar?) {}
-                          override fun onStopTrackingTouch(bar: SeekBar?) {}
-                      }
-                  )
-
-                  layout.addView(valueText)
-                  layout.addView(seek)
-              }
-
-              private fun sendRefresh() {
-                  sendBroadcast(Intent(OverlayService.ACTION_REFRESH))
-              }
-
-              override fun onCreate(savedInstanceState: Bundle?) {
-                  super.onCreate(savedInstanceState)
-
-                  val root = LinearLayout(this).apply {
-                      orientation = LinearLayout.VERTICAL
-                      setPadding(dp(20), dp(20), dp(20), dp(20))
-                      setBackgroundColor(Color.rgb(22, 22, 28))
-                  }
-
-                  val scroll = ScrollView(this)
-                  scroll.addView(root)
-
-                  root.addView(TextView(this).apply {
-                      text = "speedmacro"
-                      textSize = 30f
-                      setTextColor(Color.WHITE)
-                      gravity = Gravity.CENTER
-                      setPadding(0, 0, 0, dp(12))
-                  })
-
-                  root.addView(label("управление hold"))
-
-                  addSpinner(
-                      root,
-                      "кнопка активации",
-                      arrayOf("звук +", "звук -", "звук + и - одновременно"),
-                      "trigger",
-                      0
-                  )
-
-                  root.addView(label("форма кнопки hold"))
-
-                  addSpinner(
-                      root,
-                      "форма",
-                      arrayOf("скруглённый прямоугольник", "круг", "квадрат", "овал"),
-                      "shape",
-                      0
-                  )
-
-                  root.addView(label("цвет кнопки hold"))
-
-                  addSpinner(
-                      root,
-                      "цвет",
-                      arrayOf("красный", "синий", "фиолетовый", "чёрный", "оранжевый", "розовый"),
-                      "color",
-                      0
-                  )
-
-                  addSize(root, "размер hold", "hold_size", 75)
-                  addSize(root, "размер edit", "edit_size", 48)
-
-                  root.addView(label("размеры меняются в dp"))
-
-                  val overlayButton = Button(this).apply {
-                      text = "разрешить отображение поверх приложений"
-                      setOnClickListener {
-                          if (!Settings.canDrawOverlays(this@MainActivity)) {
-                              val intent = Intent(
-                                  Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                  Uri.parse("package:$packageName")
-                              )
-                              startActivity(intent)
-                          } else {
-                              Toast.makeText(
-                                  this@MainActivity,
-                                  "Разрешение уже включено",
-                                  Toast.LENGTH_SHORT
-                              ).show()
-                          }
-                      }
-                  }
-
-                  root.addView(overlayButton)
-
-                  val accessibilityButton = Button(this).apply {
-                      text = "включить управление громкостью"
-                      setOnClickListener {
-                          startActivity(
-                              Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-                          )
-                      }
-                  }
-
-                  root.addView(accessibilityButton)
-
-                  val startButton = Button(this).apply {
-                      text = "запустить кнопки"
-
-                      setOnClickListener {
-                          if (!Settings.canDrawOverlays(this@MainActivity)) {
-                              Toast.makeText(
-                                  this@MainActivity,
-                                  "Сначала разреши отображение поверх приложений",
-                                  Toast.LENGTH_LONG
-                              ).show()
-
-                              startActivity(
-                                  Intent(
-                                      Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                      Uri.parse("package:$packageName")
-                                  )
-                              )
-                          } else {
-                              startService(
-                                  Intent(this@MainActivity, OverlayService::class.java)
-                              )
-                              Toast.makeText(
-                                  this@MainActivity,
-                                  "speedmacro запущен",
-                                  Toast.LENGTH_SHORT
-                              ).show()
-                          }
-                      }
-                  }
-
-                  root.addView(startButton)
-
-                  val stopButton = Button(this).apply {
-                      text = "остановить"
-                      setOnClickListener {
-                          stopService(
-                              Intent(this@MainActivity, OverlayService::class.java)
-                          )
-                      }
-                  }
-
-                  root.addView(stopButton)
-
-                  root.addView(label(
-                      "после включения службы специальных возможностей " +
-                      "можно управлять hold кнопками громкости."
-                  ))
-
-                  setContentView(scroll)
-              }
-          }
-          EOF
-
-          cat > app/src/main/java/com/speedmacro/VolumeKeyService.kt <<'EOF'
-          package com.speedmacro
+          cat > app/src/main/java/com/speedmacro/app/MacroService.kt <<'EOF'
+          package com.speedmacro.app
 
           import android.accessibilityservice.AccessibilityService
-          import android.view.KeyEvent
-          import android.view.accessibility.AccessibilityEvent
           import android.content.Intent
+          import android.content.SharedPreferences
+          import android.graphics.Color
+          import android.graphics.PixelFormat
+          import android.graphics.drawable.GradientDrawable
+          import android.view.*
+          import android.view.accessibility.AccessibilityEvent
+          import android.widget.TextView
+          import android.widget.Toast
+          import kotlin.math.abs
 
-          class VolumeKeyService : AccessibilityService() {
+          class MacroService : AccessibilityService(), SharedPreferences.OnSharedPreferenceChangeListener {
+              private val colors = intArrayOf(Color.BLUE, Color.RED, Color.GREEN, Color.YELLOW, Color.MAGENTA, Color.GRAY)
+              private lateinit var prefs: SharedPreferences
+              private lateinit var wm: WindowManager
+              private var hold: TextView? = null
+              private var edit: TextView? = null
+              private val pressed = mutableSetOf<Int>()
+              private var toggled = false
 
-              private var upPressed = false
-              private var downPressed = false
+              override fun onServiceConnected() {
+                  prefs = getSharedPreferences("s", MODE_PRIVATE)
+                  wm = getSystemService(WINDOW_SERVICE) as WindowManager
+                  hold = addButton("hold", 100, 300)
+                  edit = addButton("edit", 100, 600)
+                  prefs.registerOnSharedPreferenceChangeListener(this)
+                  redraw()
+                  report("SpeedMacro запущен")
+              }
+
+              override fun onKeyEvent(event: KeyEvent): Boolean {
+                  val code = event.keyCode
+                  val up = code == KeyEvent.KEYCODE_VOLUME_UP
+                  if (!up && code != KeyEvent.KEYCODE_VOLUME_DOWN) return false
+                  val name = if (up) "Volume Up" else "Volume Down"
+                  if (event.action == KeyEvent.ACTION_DOWN) {
+                      val mode = prefs.getInt("mode", 2)
+                      if (mode != 2 && mode != (if (up) 0 else 1)) return false
+                      if (pressed.add(code)) report("$name: нажата")
+                  } else if (event.action == KeyEvent.ACTION_UP) {
+                      if (!pressed.remove(code)) return false
+                      report("$name: отпущена")
+                  }
+                  paint()
+                  return true
+              }
+
+              private fun report(text: String) {
+                  if (prefs.getBoolean("debug", true)) Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
+              }
+
+              private fun addButton(name: String, x0: Int, y0: Int): TextView {
+                  val v = TextView(this)
+                  v.text = name
+                  v.textSize = 12f
+                  v.gravity = Gravity.CENTER
+                  v.setTextColor(Color.WHITE)
+                  val p = WindowManager.LayoutParams(150, 150,
+                      WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                      PixelFormat.TRANSLUCENT)
+                  p.gravity = Gravity.TOP or Gravity.START
+                  p.x = prefs.getInt(name + "X", x0)
+                  p.y = prefs.getInt(name + "Y", y0)
+                  var sx = 0f
+                  var sy = 0f
+                  var px = 0
+                  var py = 0
+                  var moved = false
+                  v.setOnTouchListener { _, e ->
+                      when (e.actionMasked) {
+                          MotionEvent.ACTION_DOWN -> {
+                              sx = e.rawX; sy = e.rawY; px = p.x; py = p.y; moved = false
+                          }
+                          MotionEvent.ACTION_MOVE -> {
+                              val dx = e.rawX - sx
+                              val dy = e.rawY - sy
+                              if (abs(dx) > 20 || abs(dy) > 20) moved = true
+                              if (moved) {
+                                  p.x = px + dx.toInt()
+                                  p.y = py + dy.toInt()
+                                  wm.updateViewLayout(v, p)
+                              }
+                          }
+                          MotionEvent.ACTION_UP -> {
+                              if (moved) prefs.edit().putInt(name + "X", p.x).putInt(name + "Y", p.y).apply()
+                              else tap(name)
+                          }
+                      }
+                      true
+                  }
+                  wm.addView(v, p)
+                  return v
+              }
+
+              private fun tap(name: String) {
+                  if (name == "hold") {
+                      toggled = !toggled
+                      paint()
+                  } else {
+                      startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                  }
+              }
+
+              private fun background(kind: Int, color: Int) = GradientDrawable().apply {
+                  setColor(color)
+                  if (kind == 0 || kind == 2) shape = GradientDrawable.OVAL
+                  if (kind == 3) cornerRadius = 40f
+              }
+
+              private fun paint() {
+                  val active = toggled || pressed.isNotEmpty()
+                  val index = if (active) prefs.getInt("on", 1) else prefs.getInt("off", 0)
+                  hold?.background = background(prefs.getInt("shape", 0), colors[index])
+              }
+
+              private fun resize(v: View?, w: Int, h: Int) {
+                  if (v == null) return
+                  val p = v.layoutParams as WindowManager.LayoutParams
+                  p.width = w
+                  p.height = h
+                  wm.updateViewLayout(v, p)
+              }
+
+              private fun redraw() {
+                  val kind = prefs.getInt("shape", 0)
+                  val h = prefs.getInt("holdSize", 150)
+                  resize(hold, if (kind >= 2) h * 3 / 2 else h, h)
+                  val s = prefs.getInt("editSize", 120)
+                  resize(edit, s, s)
+                  edit?.background = background(0, Color.DKGRAY)
+                  paint()
+              }
+
+              override fun onSharedPreferenceChanged(p: SharedPreferences?, key: String?) {
+                  redraw()
+              }
 
               override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
 
               override fun onInterrupt() {
-                  upPressed = false
-                  downPressed = false
-                  sendState(false)
-              }
-
-              override fun onKeyEvent(event: KeyEvent): Boolean {
-                  val key = event.keyCode
-
-                  if (key != KeyEvent.KEYCODE_VOLUME_UP &&
-                      key != KeyEvent.KEYCODE_VOLUME_DOWN
-                  ) {
-                      return false
-                  }
-
-                  val prefs = getSharedPreferences("speedmacro", MODE_PRIVATE)
-                  val trigger = prefs.getInt("trigger", 0)
-
-                  val selected = when (trigger) {
-                      0 -> key == KeyEvent.KEYCODE_VOLUME_UP
-                      1 -> key == KeyEvent.KEYCODE_VOLUME_DOWN
-                      else -> true
-                  }
-
-                  if (!selected) return false
-
-                  when (key) {
-                      KeyEvent.KEYCODE_VOLUME_UP ->
-                          upPressed = event.action == KeyEvent.ACTION_DOWN
-
-                      KeyEvent.KEYCODE_VOLUME_DOWN ->
-                          downPressed = event.action == KeyEvent.ACTION_DOWN
-                  }
-
-                  val active = when (trigger) {
-                      0 -> upPressed
-                      1 -> downPressed
-                      else -> upPressed && downPressed
-                  }
-
-                  sendState(active)
-                  return true
-              }
-
-              private fun sendState(active: Boolean) {
-                  sendBroadcast(
-                      Intent(OverlayService.ACTION_HOLD)
-                          .setPackage(packageName)
-                          .putExtra("active", active)
-                  )
-              }
-          }
-          EOF
-
-          cat > app/src/main/java/com/speedmacro/OverlayService.kt <<'EOF'
-          package com.speedmacro
-
-          import android.app.Service
-          import android.app.Notification
-          import android.app.NotificationChannel
-          import android.app.NotificationManager
-          import android.content.Intent
-          import android.content.BroadcastReceiver
-          import android.content.Context
-          import android.content.IntentFilter
-          import android.graphics.Color
-          import android.graphics.PixelFormat
-          import android.graphics.drawable.GradientDrawable
-          import android.os.Build
-          import android.os.IBinder
-          import android.view.Gravity
-          import android.view.MotionEvent
-          import android.view.View
-          import android.view.WindowManager
-          import android.widget.TextView
-
-          class OverlayService : Service() {
-
-              companion object {
-                  const val ACTION_HOLD = "com.speedmacro.HOLD"
-                  const val ACTION_REFRESH = "com.speedmacro.REFRESH"
-              }
-
-              private lateinit var wm: WindowManager
-              private var holdView: TextView? = null
-              private var editView: TextView? = null
-              private var active = false
-              private var registered = false
-
-              private val receiver = object : BroadcastReceiver() {
-                  override fun onReceive(context: Context?, intent: Intent?) {
-                      when (intent?.action) {
-                          ACTION_HOLD -> {
-                              active = intent.getBooleanExtra("active", false)
-                              updateHold()
-                          }
-                          ACTION_REFRESH -> refreshButtons()
-                      }
-                  }
-              }
-
-              override fun onCreate() {
-                  super.onCreate()
-
-                  wm = getSystemService(WINDOW_SERVICE) as WindowManager
-
-                  createChannel()
-                  startForeground(1, notification())
-
-                  val filter = IntentFilter().apply {
-                      addAction(ACTION_HOLD)
-                      addAction(ACTION_REFRESH)
-                  }
-
-                  registerReceiver(receiver, filter)
-                  registered = true
-
-                  showButtons()
-              }
-
-              private fun createChannel() {
-                  if (Build.VERSION.SDK_INT >= 26) {
-                      val channel = NotificationChannel(
-                          "speedmacro",
-                          "SpeedMacro",
-                          NotificationManager.IMPORTANCE_LOW
-                      )
-
-                      val manager =
-                          getSystemService(NOTIFICATION_SERVICE) as NotificationManager
-
-                      manager.createNotificationChannel(channel)
-                  }
-              }
-
-              private fun notification(): Notification {
-                  return if (Build.VERSION.SDK_INT >= 26) {
-                      Notification.Builder(this, "speedmacro")
-                          .setContentTitle("speedmacro работает")
-                          .setContentText("кнопки активны")
-                          .setSmallIcon(android.R.drawable.ic_media_play)
-                          .build()
-                  } else {
-                      @Suppress("DEPRECATION")
-                      Notification.Builder(this)
-                          .setContentTitle("speedmacro работает")
-                          .setContentText("кнопки активны")
-                          .setSmallIcon(android.R.drawable.ic_media_play)
-                          .build()
-                  }
-              }
-
-              private fun color(): Int {
-                  val value = getSharedPreferences("speedmacro", MODE_PRIVATE)
-                      .getInt("color", 0)
-
-                  return when (value) {
-                      1 -> Color.rgb(35, 115, 255)
-                      2 -> Color.rgb(145, 55, 220)
-                      3 -> Color.BLACK
-                      4 -> Color.rgb(255, 130, 20)
-                      5 -> Color.rgb(255, 80, 150)
-                      else -> Color.RED
-                  }
-              }
-
-              private fun background(isEdit: Boolean): GradientDrawable {
-                  val prefs = getSharedPreferences("speedmacro", MODE_PRIVATE)
-                  val shape = if (isEdit) 0 else prefs.getInt("shape", 0)
-
-                  return GradientDrawable().apply {
-                      setColor(
-                          if (isEdit) Color.DKGRAY
-                          else if (active) Color.GREEN else color()
-                      )
-
-                      when (shape) {
-                          1 -> setShape(GradientDrawable.OVAL)
-                          2 -> setShape(GradientDrawable.RECTANGLE)
-                          3 -> setShape(GradientDrawable.OVAL)
-                          else -> {
-                              setShape(GradientDrawable.RECTANGLE)
-                              cornerRadius = 22f
-                          }
-                      }
-                  }
-              }
-
-              private fun params(size: Int, isEdit: Boolean): WindowManager.LayoutParams {
-                  val width = if (!isEdit &&
-                      getSharedPreferences("speedmacro", MODE_PRIVATE)
-                          .getInt("shape", 0) == 3
-                  ) (size * 1.5f).toInt() else size
-
-                  return WindowManager.LayoutParams(
-                      dp(width),
-                      dp(size),
-                      if (Build.VERSION.SDK_INT >= 26)
-                          WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-                      else
-                          WindowManager.LayoutParams.TYPE_PHONE,
-                      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-                      PixelFormat.TRANSLUCENT
-                  ).apply {
-                      gravity = Gravity.TOP or Gravity.START
-                      x = if (isEdit) dp(20) else dp(200)
-                      y = if (isEdit) dp(150) else dp(300)
-                  }
-              }
-
-              private fun dp(value: Int): Int =
-                  (value * resources.displayMetrics.density).toInt()
-
-              private fun showButtons() {
-                  val prefs = getSharedPreferences("speedmacro", MODE_PRIVATE)
-
-                  val holdSize = prefs.getInt("hold_size", 75)
-                  val editSize = prefs.getInt("edit_size", 48)
-
-                  val hold = TextView(this).apply {
-                      text = "hold"
-                      textSize = 13f
-                      gravity = Gravity.CENTER
-                      setTextColor(Color.WHITE)
-                      background = background(false)
-                      elevation = dp(8).toFloat()
-                  }
-
-                  val edit = TextView(this).apply {
-                      text = "edit"
-                      textSize = 11f
-                      gravity = Gravity.CENTER
-                      setTextColor(Color.WHITE)
-                      background = background(true)
-                      elevation = dp(8).toFloat()
-                  }
-
-                  val holdParams = params(holdSize, false)
-                  val editParams = params(editSize, true)
-
-                  var holdX = 0
-                  var holdY = 0
-                  var holdTouchX = 0f
-                  var holdTouchY = 0f
-
-                  hold.setOnTouchListener { view, event ->
-                      when (event.action) {
-                          MotionEvent.ACTION_DOWN -> {
-                              holdX = holdParams.x
-                              holdY = holdParams.y
-                              holdTouchX = event.rawX
-                              holdTouchY = event.rawY
-                              active = true
-                              updateHold()
-                              true
-                          }
-
-                          MotionEvent.ACTION_MOVE -> {
-                              holdParams.x =
-                                  holdX + (event.rawX - holdTouchX).toInt()
-                              holdParams.y =
-                                  holdY + (event.rawY - holdTouchY).toInt()
-                              wm.updateViewLayout(view, holdParams)
-                              true
-                          }
-
-                          MotionEvent.ACTION_UP,
-                          MotionEvent.ACTION_CANCEL -> {
-                              active = false
-                              updateHold()
-                              true
-                          }
-
-                          else -> false
-                      }
-                  }
-
-                  var editX = 0
-                  var editY = 0
-                  var editTouchX = 0f
-                  var editTouchY = 0f
-                  var moved = false
-
-                  edit.setOnTouchListener { view, event ->
-                      when (event.action) {
-                          MotionEvent.ACTION_DOWN -> {
-                              editX = editParams.x
-                              editY = editParams.y
-                              editTouchX = event.rawX
-                              editTouchY = event.rawY
-                              moved = false
-                              true
-                          }
-
-                          MotionEvent.ACTION_MOVE -> {
-                              val dx = (event.rawX - editTouchX).toInt()
-                              val dy = (event.rawY - editTouchY).toInt()
-
-                              if (kotlin.math.abs(dx) > dp(5) ||
-                                  kotlin.math.abs(dy) > dp(5)
-                              ) moved = true
-
-                              editParams.x = editX + dx
-                              editParams.y = editY + dy
-                              wm.updateViewLayout(view, editParams)
-                              true
-                          }
-
-                          MotionEvent.ACTION_UP -> {
-                              if (!moved) {
-                                  val intent = Intent(
-                                      this,
-                                      MainActivity::class.java
-                                  ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-
-                                  startActivity(intent)
-                              }
-                              true
-                          }
-
-                          MotionEvent.ACTION_CANCEL -> true
-                          else -> false
-                      }
-                  }
-
-                  wm.addView(hold, holdParams)
-                  wm.addView(edit, editParams)
-
-                  holdView = hold
-                  editView = edit
-              }
-
-              private fun updateHold() {
-                  holdView?.background = background(false)
-              }
-
-              private fun refreshButtons() {
-                  val hold = holdView
-                  val edit = editView
-
-                  if (hold == null || edit == null) return
-
-                  val holdParams = hold.layoutParams as WindowManager.LayoutParams
-                  val editParams = edit.layoutParams as WindowManager.LayoutParams
-
-                  val prefs = getSharedPreferences("speedmacro", MODE_PRIVATE)
-                  val holdSize = prefs.getInt("hold_size", 75)
-                  val editSize = prefs.getInt("edit_size", 48)
-
-                  val shape = prefs.getInt("shape", 0)
-                  val width = if (shape == 3) (holdSize * 1.5f).toInt()
-                      else holdSize
-
-                  holdParams.width = dp(width)
-                  holdParams.height = dp(holdSize)
-                  editParams.width = dp(editSize)
-                  editParams.height = dp(editSize)
-
-                  wm.updateViewLayout(hold, holdParams)
-                  wm.updateViewLayout(edit, editParams)
-
-                  updateHold()
-                  edit.background = background(true)
+                  pressed.clear()
+                  paint()
               }
 
               override fun onDestroy() {
-                  try {
-                      holdView?.let { wm.removeView(it) }
-                      editView?.let { wm.removeView(it) }
-                  } catch (_: Exception) {
-                  }
-
-                  holdView = null
-                  editView = null
-
-                  if (registered) {
-                      unregisterReceiver(receiver)
-                      registered = false
-                  }
-
+                  if (::prefs.isInitialized) prefs.unregisterOnSharedPreferenceChangeListener(this)
+                  hold?.let { wm.removeView(it) }
+                  edit?.let { wm.removeView(it) }
                   super.onDestroy()
               }
-
-              override fun onBind(intent: Intent?): IBinder? = null
           }
           EOF
 
-      - name: Build APK
-        run: gradle assembleDebug
+          cat > app/src/main/java/com/speedmacro/app/MainActivity.kt <<'EOF'
+          package com.speedmacro.app
 
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
+          import android.app.Activity
+          import android.content.Intent
+          import android.os.Bundle
+          import android.provider.Settings
+          import android.view.View
+          import android.widget.*
+
+          class MainActivity : Activity() {
+              override fun onCreate(state: Bundle?) {
+                  super.onCreate(state)
+                  val prefs = getSharedPreferences("s", MODE_PRIVATE)
+                  val box = LinearLayout(this)
+                  box.orientation = LinearLayout.VERTICAL
+                  box.setPadding(40, 60, 40, 60)
+
+                  fun label(t: String) {
+                      val view = TextView(this)
+                      view.text = t
+                      view.textSize = 18f
+                      box.addView(view)
+                  }
+
+                  fun choice(title: String, key: String, def: Int, items: List<String>) {
+                      label(title)
+                      val s = Spinner(this)
+                      s.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, items)
+                      s.setSelection(prefs.getInt(key, def))
+                      s.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                          override fun onItemSelected(p: AdapterView<*>?, v: View?, i: Int, id: Long) {
+                              prefs.edit().putInt(key, i).apply()
+                          }
+                          override fun onNothingSelected(p: AdapterView<*>?) {}
+                      }
+                      box.addView(s)
+                  }
+
+                  fun slider(title: String, key: String, def: Int) {
+                      label(title)
+                      val s = SeekBar(this)
+                      s.max = 300
+                      s.min = 60
+                      s.progress = prefs.getInt(key, def)
+                      s.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                          override fun onProgressChanged(b: SeekBar?, value: Int, user: Boolean) {
+                              if (user) prefs.edit().putInt(key, value).apply()
+                          }
+                          override fun onStartTrackingTouch(b: SeekBar?) {}
+                          override fun onStopTrackingTouch(b: SeekBar?) {}
+                      })
+                      box.addView(s)
+                  }
+
+                  val open = Button(this)
+                  open.text = "Включить службу SpeedMacro"
+                  open.setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                  box.addView(open)
+
+                  val colors = listOf("Синий", "Красный", "Зелёный", "Жёлтый", "Розовый", "Серый")
+                  choice("Кнопки громкости", "mode", 2, listOf("Volume Up", "Volume Down", "Both"))
+                  choice("Форма HOLD", "shape", 0, listOf("Круг", "Квадрат", "Овал", "Скруглённый прямоугольник"))
+                  choice("Обычный цвет", "off", 0, colors)
+                  choice("Активный цвет", "on", 1, colors)
+                  slider("Размер HOLD", "holdSize", 150)
+                  slider("Размер EDIT", "editSize", 120)
+
+                  val debug = CheckBox(this)
+                  debug.text = "Диагностика нажатий"
+                  debug.isChecked = prefs.getBoolean("debug", true)
+                  debug.setOnCheckedChangeListener { _, on -> prefs.edit().putBoolean("debug", on).apply() }
+                  box.addView(debug)
+
+                  val scroll = ScrollView(this)
+                  scroll.addView(box)
+                  setContentView(scroll)
+              }
+          }
+          EOF
+      - name: Build APK
+        working-directory: proj
+        run: gradle assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
         with:
-          name: SpeedMacro-Editor-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
+          name: SpeedMacro-apk
+          path: proj/app/build/outputs/apk/debug/app-debug.apk
