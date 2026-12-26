@@ -1,3 +1,4 @@
+
 name: Build SpeedMacro APK
 
 on:
@@ -12,24 +13,24 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Download project
+      - name: Checkout
         uses: actions/checkout@v4
 
       - name: Install Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: '17'
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: 8.9
+          gradle-version: '8.9'
 
       - name: Create Android project
+        shell: bash
         run: |
           mkdir -p app/src/main/java/com/speedmacro
-          mkdir -p app/src/main
 
           cat > settings.gradle.kts <<'EOF'
           pluginManagement {
@@ -165,31 +166,40 @@ jobs:
 
                   val startButton = Button(this).apply {
                       text = "ЗАПУСТИТЬ HOLD"
+
                       setOnClickListener {
                           if (Settings.canDrawOverlays(this@MainActivity)) {
                               startService(
-                                  Intent(this@MainActivity, OverlayService::class.java)
+                                  Intent(
+                                      this@MainActivity,
+                                      OverlayService::class.java
+                                  )
                               )
+
                               Toast.makeText(
                                   this@MainActivity,
                                   "Кнопка запущена",
                                   Toast.LENGTH_SHORT
                               ).show()
                           } else {
-                              val intent = Intent(
+                              val permissionIntent = Intent(
                                   Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                                   Uri.parse("package:$packageName")
                               )
-                              startActivity(intent)
+                              startActivity(permissionIntent)
                           }
                       }
                   }
 
                   val stopButton = Button(this).apply {
                       text = "ОСТАНОВИТЬ"
+
                       setOnClickListener {
                           stopService(
-                              Intent(this@MainActivity, OverlayService::class.java)
+                              Intent(
+                                  this@MainActivity,
+                                  OverlayService::class.java
+                              )
                           )
                       }
                   }
@@ -230,8 +240,8 @@ jobs:
               override fun onCreate() {
                   super.onCreate()
 
-                  createNotification()
-                  startForeground(1, createNotification())
+                  createNotificationChannel()
+                  startForeground(1, buildNotification())
 
                   windowManager =
                       getSystemService(WINDOW_SERVICE) as WindowManager
@@ -239,26 +249,24 @@ jobs:
                   showButton()
               }
 
-              private fun createNotification() {
-                  val channelId = "speedmacro_channel"
-                  val manager =
-                      getSystemService(NOTIFICATION_SERVICE) as NotificationManager
-
+              private fun createNotificationChannel() {
                   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                       val channel = NotificationChannel(
-                          channelId,
+                          "speedmacro_channel",
                           "SpeedMacro",
                           NotificationManager.IMPORTANCE_LOW
                       )
+
+                      val manager =
+                          getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+
                       manager.createNotificationChannel(channel)
                   }
               }
 
-              private fun createNotification(): Notification {
-                  val channelId = "speedmacro_channel"
-
+              private fun buildNotification(): Notification {
                   return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                      Notification.Builder(this, channelId)
+                      Notification.Builder(this, "speedmacro_channel")
                           .setContentTitle("SpeedMacro работает")
                           .setContentText("Кнопка HOLD активна")
                           .setSmallIcon(android.R.drawable.ic_media_play)
@@ -270,6 +278,15 @@ jobs:
                           .setContentText("Кнопка HOLD активна")
                           .setSmallIcon(android.R.drawable.ic_media_play)
                           .build()
+                  }
+              }
+
+              @Suppress("DEPRECATION")
+              private fun getOverlayType(): Int {
+                  return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                      WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                  } else {
+                      WindowManager.LayoutParams.TYPE_PHONE
                   }
               }
 
@@ -286,11 +303,7 @@ jobs:
                   val params = WindowManager.LayoutParams(
                       130,
                       130,
-                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
-                          WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-                      else
-                          @Suppress("DEPRECATION")
-                          WindowManager.LayoutParams.TYPE_PHONE,
+                      getOverlayType(),
                       WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
                       PixelFormat.TRANSLUCENT
                   ).apply {
@@ -311,13 +324,18 @@ jobs:
                               startY = params.y
                               touchX = event.rawX
                               touchY = event.rawY
+
                               view.setBackgroundColor(Color.GREEN)
                               true
                           }
 
                           MotionEvent.ACTION_MOVE -> {
-                              params.x = startX + (event.rawX - touchX).toInt()
-                              params.y = startY + (event.rawY - touchY).toInt()
+                              params.x =
+                                  startX + (event.rawX - touchX).toInt()
+
+                              params.y =
+                                  startY + (event.rawY - touchY).toInt()
+
                               windowManager.updateViewLayout(view, params)
                               true
                           }
@@ -337,8 +355,6 @@ jobs:
               }
 
               override fun onDestroy() {
-                  super.onDestroy()
-
                   holdButton?.let {
                       try {
                           windowManager.removeView(it)
@@ -347,9 +363,12 @@ jobs:
                   }
 
                   holdButton = null
+                  super.onDestroy()
               }
 
-              override fun onBind(intent: Intent?): IBinder? = null
+              override fun onBind(intent: Intent?): IBinder? {
+                  return null
+              }
           }
           EOF
 
@@ -361,3 +380,4 @@ jobs:
         with:
           name: SpeedMacro-APK
           path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
